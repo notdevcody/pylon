@@ -5,8 +5,6 @@ import org.spongepowered.asm.transformers.TreeTransformer;
 import pl.tomgirl.pylon.game.GameTransformer;
 
 public class MixinTransformer<T extends TreeTransformer & IMixinTransformer> extends MixinTransformerDelegate<T> {
-    private final boolean useArgentumOpacity = MixinPlugin.useArgentumOpacity();
-
     MixinTransformer(T delegate) throws Exception {
         this.delegate = delegate;
     }
@@ -26,7 +24,6 @@ public class MixinTransformer<T extends TreeTransformer & IMixinTransformer> ext
             bytecode = transformed;
         }
 
-        byte[] mixed = super.transformClassBytes(name, transformedName, bytecode);
-        return useArgentumOpacity ? AlphaCallSites.transform(transformedName != null ? transformedName : name, mixed) : mixed;
+        return super.transformClassBytes(name, transformedName, bytecode);
     }
 }

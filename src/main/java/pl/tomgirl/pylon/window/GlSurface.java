@@ -31,7 +31,6 @@ public class GlSurface implements GpuSurface {
     private static GLCapabilities icdCapabilities;
     private GLCapabilities capabilities;
     private boolean forceOpaqueAlpha;
-    private boolean tryDirectAlpha;
     private boolean alphaFallback;
     private boolean legacyContext;
 
@@ -76,9 +75,6 @@ public class GlSurface implements GpuSurface {
                 && capabilities.OpenGL30
                 && "Windows".equals(SDLPlatform.SDL_GetPlatform())
                 && glAttribute(SDL_GL_ALPHA_SIZE) > 0;
-            tryDirectAlpha = forceOpaqueAlpha && capabilities.OpenGL32
-                && Boolean.getBoolean(DirectWindowAlpha.EXPERIMENT_PROPERTY);
-            if (tryDirectAlpha) DirectWindowAlpha.configure(window, true);
             return window;
         } catch (RuntimeException | Error throwable) {
             destroy();
@@ -173,10 +169,17 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void swapBuffers() {
-        if (forceOpaqueAlpha && (!tryDirectAlpha || !DirectWindowAlpha.consume(window))) {
+        if (forceOpaqueAlpha && !isFocusedExclusiveFullscreen()) {
             fillAlpha();
         }
         check(SDL_GL_SwapWindow(window));
+    }
+
+    private boolean isFocusedExclusiveFullscreen() {
+        long flags = SDL_GetWindowFlags(window);
+        long required = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_INPUT_FOCUS;
+        return (flags & (required | SDL_WINDOW_MINIMIZED)) == required
+            && nSDL_GetWindowFullscreenMode(window) != 0;
     }
 
     private void fillAlpha() {
@@ -203,8 +206,6 @@ public class GlSurface implements GpuSurface {
             GL.setCapabilities(null);
             capabilities = null;
             forceOpaqueAlpha = false;
-            if (tryDirectAlpha) DirectWindowAlpha.configure(0, false);
-            tryDirectAlpha = false;
         }
         if (glInitialized) {
             GL.destroy();

@@ -1,15 +1,11 @@
 package pl.tomgirl.pylon.fabric;
 
-import net.fabricmc.loader.api.FabricLoader;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.transformers.TreeTransformer;
 
-import pl.tomgirl.pylon.window.DirectWindowAlpha;
-
 import java.lang.reflect.Field;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 
@@ -39,18 +35,9 @@ public class MixinPlugin implements IMixinConfigPlugin {
         return null;
     }
 
-    static boolean useArgentumOpacity() {
-        FabricLoader loader = FabricLoader.getInstance();
-        return Boolean.getBoolean(DirectWindowAlpha.EXPERIMENT_PROPERTY)
-            && System.getProperty("os.name", "").startsWith("Windows")
-            && loader.isModLoaded("argentum") && loader.isModLoaded("mixinextras")
-            && loader.getModContainer("minecraft").map(mod ->
-                mod.getMetadata().getVersion().getFriendlyString().equals("1.8.9")).orElse(false);
-    }
-
     @Override
     public List<String> getMixins() {
-        return useArgentumOpacity() ? Arrays.asList("DirectWorldMixin", "FrameStartMixin") : null;
+        return null;
     }
 
     @Override

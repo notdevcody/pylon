@@ -1,6 +1,5 @@
 {
   "required": true,
   "compatibilityLevel": "JAVA_8",
-  "package": "pl.tomgirl.pylon.fabric.mixin",
   "plugin": "pl.tomgirl.pylon.fabric.MixinPlugin"
 }
