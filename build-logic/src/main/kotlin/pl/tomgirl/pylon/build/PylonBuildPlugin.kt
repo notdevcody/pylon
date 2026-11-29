@@ -76,6 +76,7 @@ class PylonBuildPlugin : Plugin<Project> {
             add("compileOnly", "org.jetbrains:annotations:26.0.2")
             add(fabric.compileOnlyConfigurationName, libs.findLibrary("fabric-loader").get())
             add(fabric.compileOnlyConfigurationName, libs.findLibrary("fabric-mixin").get())
+            add(fabric.compileOnlyConfigurationName, libs.findLibrary("mixinextras-common").get())
 
             for (module in listOf("lwjgl", "lwjgl-openal", "lwjgl-opengl", "lwjgl-sdl")) {
                 for (platform in listOf("windows", "windows-arm64", "linux", "macos", "macos-arm64")) {
