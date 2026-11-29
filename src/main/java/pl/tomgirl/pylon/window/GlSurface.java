@@ -169,17 +169,14 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void swapBuffers() {
-        if (forceOpaqueAlpha && !isFocusedExclusiveFullscreen()) {
+        if (forceOpaqueAlpha && !isWindowFocused()) {
             fillAlpha();
         }
         check(SDL_GL_SwapWindow(window));
     }
 
-    private boolean isFocusedExclusiveFullscreen() {
-        long flags = SDL_GetWindowFlags(window);
-        long required = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_INPUT_FOCUS;
-        return (flags & (required | SDL_WINDOW_MINIMIZED)) == required
-            && nSDL_GetWindowFullscreenMode(window) != 0;
+    private boolean isWindowFocused() {
+        return (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
     }
 
     private void fillAlpha() {
