@@ -73,7 +73,7 @@ public class DisplaySdl {
     private boolean borderless;
     private boolean refitBorderless;
     private boolean borderlessMoved;
-    private int borderlessRefits;
+    private int @Nullable [] borderlessRefitFrom;
     private int paddingRight;
     private int paddingTop;
     private boolean focused;
@@ -377,15 +377,20 @@ public class DisplaySdl {
         MainThread.run(this::pollEvents);
         if (borderlessMoved && !minimized) {
             borderlessMoved = false;
-            if (borderlessRefits < 3 && MainThread.call(this::borderlessMisplaced)) {
-                borderlessRefits++;
+            int[] misplaced = MainThread.call(this::misplacedBorderlessRect);
+            if (misplaced != null && !Arrays.equals(misplaced, borderlessRefitFrom)) {
                 refitBorderless = true;
             }
+            borderlessRefitFrom = misplaced;
         }
         if (refitBorderless && !minimized) {
             refitBorderless = false;
             try {
                 enterBorderless();
+                borderlessRefitFrom = MainThread.call(() -> {
+                    SDL_SyncWindow(handle);
+                    return misplacedBorderlessRect();
+                });
             } catch (Throwable t) {
                 Pylon.LOG.log(Level.WARNING, "Failed to refit borderless window: ", t);
             }
@@ -443,6 +448,7 @@ public class DisplaySdl {
                 case SDL_EVENT_WINDOW_RESTORED:
                 case SDL_EVENT_WINDOW_MAXIMIZED:
                     minimized = false;
+                    borderlessRefitFrom = null;
                     break;
                 case SDL_EVENT_WINDOW_HIDDEN:
                 case SDL_EVENT_WINDOW_MINIMIZED:
@@ -558,7 +564,7 @@ public class DisplaySdl {
         restoreWindowedPosition = false;
         refitBorderless = false;
         borderlessMoved = false;
-        borderlessRefits = 0;
+        borderlessRefitFrom = null;
         paddingRight = 0;
         paddingTop = 0;
         try {
@@ -679,8 +685,8 @@ public class DisplaySdl {
                 height = windowedHeight;
             }
             boolean exclusive = isExclusiveFullscreen();
-            borderlessRefits = 0;
             if (fullscreen && isOverhangFullscreen()) {
+                borderlessRefitFrom = null;
                 enterBorderless();
                 return;
             }
@@ -765,9 +771,9 @@ public class DisplaySdl {
         updateSizeAfterModeChange();
     }
 
-    private boolean borderlessMisplaced() {
+    private int @Nullable [] misplacedBorderlessRect() {
         if (!borderless || (SDL_GetWindowFlags(handle) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) != 0) {
-            return false;
+            return null;
         }
         try (MemoryStack ms = stackPush()) {
             IntBuffer x = ms.mallocInt(1);
@@ -777,10 +783,13 @@ public class DisplaySdl {
             SDL_Rect bounds = SDL_Rect.malloc(ms);
             if (!SDL_GetWindowPosition(handle, x, y) || !SDL_GetWindowSize(handle, w, h)
                 || !SDL_GetDisplayBounds(currentDisplay(), bounds)) {
-                return false;
+                return null;
             }
-            return x.get(0) != bounds.x() || y.get(0) != bounds.y() - paddingTop
-                || w.get(0) != bounds.w() + paddingRight || h.get(0) != bounds.h() + paddingTop;
+            if (x.get(0) == bounds.x() && y.get(0) == bounds.y() - paddingTop
+                && w.get(0) == bounds.w() + paddingRight && h.get(0) == bounds.h() + paddingTop) {
+                return null;
+            }
+            return new int[]{x.get(0), y.get(0), w.get(0), h.get(0), bounds.x(), bounds.y(), bounds.w(), bounds.h()};
         }
     }
 
@@ -788,6 +797,7 @@ public class DisplaySdl {
         borderless = false;
         refitBorderless = false;
         borderlessMoved = false;
+        borderlessRefitFrom = null;
         paddingRight = 0;
         paddingTop = 0;
         MainThread.run(() -> {
