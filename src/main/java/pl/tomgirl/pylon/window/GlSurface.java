@@ -215,7 +215,7 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void framebufferBlit() {
-        blitMasked = clearedOpaque;
+        blitMasked = clearedOpaque && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) == 0;
     }
 
     private boolean isWindowFocused() {

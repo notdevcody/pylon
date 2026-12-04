@@ -62,9 +62,6 @@ public abstract class InsnTracker extends MethodVisitor {
     public void visitJumpInsn(int opcode, Label label) { record(OTHER); super.visitJumpInsn(opcode, label); }
 
     @Override
-    public void visitLabel(Label label) { record(OTHER); super.visitLabel(label); }
-
-    @Override
     public void visitLdcInsn(Object value) { record(OTHER); super.visitLdcInsn(value); }
 
     @Override
