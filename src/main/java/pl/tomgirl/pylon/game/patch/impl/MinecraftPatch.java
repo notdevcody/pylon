@@ -5,12 +5,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.objectweb.asm.ClassVisitor;
-import org.objectweb.asm.Handle;
-import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import pl.tomgirl.pylon.game.GameHooks;
+import pl.tomgirl.pylon.game.patch.InsnTracker;
 import pl.tomgirl.pylon.game.patch.Patch;
 
 public final class MinecraftPatch extends Patch {
@@ -27,6 +26,7 @@ public final class MinecraftPatch extends Patch {
     private boolean displayTitle;
     private Method frameClear;
     private int frameClears;
+    private String framebufferClass;
 
     public MinecraftPatch(ClassVisitor next) { super(next); }
 
@@ -49,9 +49,15 @@ public final class MinecraftPatch extends Patch {
             private final Set<String> writes = new HashSet<>();
             private int booleanReads;
             private int lastBooleanRead = -1;
+            private boolean afterFrameClear;
 
             @Override
             public void visitFieldInsn(int opcode, String fieldOwner, String field, String fieldDescriptor) {
+                if (afterFrameClear && opcode == Opcodes.GETFIELD && fieldOwner.equals(owner)
+                    && Type.getType(fieldDescriptor).getSort() == Type.OBJECT) {
+                    framebufferClass = Type.getType(fieldDescriptor).getInternalName();
+                }
+                afterFrameClear = false;
                 if (candidate && fieldOwner.equals(owner) && fieldDescriptor.equals(arguments[0].getDescriptor())) {
                     if (opcode == Opcodes.GETFIELD) reads.add(field);
                     if (opcode == Opcodes.PUTFIELD) writes.add(field);
@@ -62,10 +68,12 @@ public final class MinecraftPatch extends Patch {
 
             @Override
             public void visitMethodInsn(int opcode, String calledOwner, String called, String calledDescriptor, boolean itf) {
-                if (isFrameClear(opcode, calledDescriptor)) {
+                boolean clear = isFrameClear(opcode, calledDescriptor);
+                if (clear) {
                     frameClear = new Method(name, descriptor);
                     frameClears++;
                 }
+                afterFrameClear = clear;
                 if (calledOwner.equals(DISPLAY)) {
                     displayCreate |= called.equals("create") && calledDescriptor.endsWith(")V");
                     displayTitle |= called.equals("setTitle") && calledDescriptor.equals("(Ljava/lang/String;)V");
@@ -108,8 +116,8 @@ public final class MinecraftPatch extends Patch {
         if (openScreen != null) {
             GameHooks.screenPatchAvailable = true;
         }
-        if (frameClears == 1) {
-            GameHooks.frameClearPatched = true;
+        if (frameClears == 1 && framebufferClass != null) {
+            GameHooks.framebufferClass = framebufferClass;
         }
     }
 
@@ -164,78 +172,12 @@ public final class MinecraftPatch extends Patch {
         };
     }
 
-    private abstract static class ClearTracker extends MethodVisitor {
-        private boolean clearMaskPushed;
-
-        ClearTracker(MethodVisitor next) { super(Opcodes.ASM9, next); }
+    private abstract static class ClearTracker extends InsnTracker {
+        ClearTracker(MethodVisitor next) { super(next); }
 
         boolean isFrameClear(int opcode, String calledDescriptor) {
-            boolean clear = clearMaskPushed && opcode == Opcodes.INVOKESTATIC && calledDescriptor.equals("(I)V");
-            clearMaskPushed = false;
-            return clear;
-        }
-
-        @Override
-        public void visitIntInsn(int opcode, int operand) {
-            clearMaskPushed = opcode == Opcodes.SIPUSH && operand == FRAME_CLEAR_MASK;
-            super.visitIntInsn(opcode, operand);
-        }
-
-        @Override
-        public void visitInsn(int opcode) { clearMaskPushed = false; super.visitInsn(opcode); }
-
-        @Override
-        public void visitVarInsn(int opcode, int index) { clearMaskPushed = false; super.visitVarInsn(opcode, index); }
-
-        @Override
-        public void visitTypeInsn(int opcode, String type) { clearMaskPushed = false; super.visitTypeInsn(opcode, type); }
-
-        @Override
-        public void visitFieldInsn(int opcode, String owner, String name, String descriptor) {
-            clearMaskPushed = false;
-            super.visitFieldInsn(opcode, owner, name, descriptor);
-        }
-
-        @Override
-        public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean itf) {
-            clearMaskPushed = false;
-            super.visitMethodInsn(opcode, owner, name, descriptor, itf);
-        }
-
-        @Override
-        public void visitInvokeDynamicInsn(String name, String descriptor, Handle bootstrap, Object... arguments) {
-            clearMaskPushed = false;
-            super.visitInvokeDynamicInsn(name, descriptor, bootstrap, arguments);
-        }
-
-        @Override
-        public void visitJumpInsn(int opcode, Label label) { clearMaskPushed = false; super.visitJumpInsn(opcode, label); }
-
-        @Override
-        public void visitLabel(Label label) { clearMaskPushed = false; super.visitLabel(label); }
-
-        @Override
-        public void visitLdcInsn(Object value) { clearMaskPushed = false; super.visitLdcInsn(value); }
-
-        @Override
-        public void visitIincInsn(int index, int increment) { clearMaskPushed = false; super.visitIincInsn(index, increment); }
-
-        @Override
-        public void visitTableSwitchInsn(int min, int max, Label fallback, Label... labels) {
-            clearMaskPushed = false;
-            super.visitTableSwitchInsn(min, max, fallback, labels);
-        }
-
-        @Override
-        public void visitLookupSwitchInsn(Label fallback, int[] keys, Label[] labels) {
-            clearMaskPushed = false;
-            super.visitLookupSwitchInsn(fallback, keys, labels);
-        }
-
-        @Override
-        public void visitMultiANewArrayInsn(String descriptor, int dimensions) {
-            clearMaskPushed = false;
-            super.visitMultiANewArrayInsn(descriptor, dimensions);
+            return opcode == Opcodes.INVOKESTATIC && calledDescriptor.equals("(I)V")
+                && lastWere(push(Opcodes.SIPUSH, FRAME_CLEAR_MASK));
         }
     }
 

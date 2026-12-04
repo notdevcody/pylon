@@ -11,7 +11,6 @@ import org.lwjgl.system.Configuration;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import pl.tomgirl.pylon.Pylon;
-import pl.tomgirl.pylon.game.GameHooks;
 
 import java.nio.IntBuffer;
 import java.util.logging.Level;
@@ -36,6 +35,8 @@ public class GlSurface implements GpuSurface {
     private boolean legacyContext;
     private final float[] clearColor = new float[4];
     private boolean restoreClearColor;
+    private boolean clearedOpaque;
+    private boolean blitMasked;
 
     public GlSurface(PixelFormat pixelFormat) {
         this.pixelFormat = pixelFormat;
@@ -172,9 +173,11 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void swapBuffers() {
-        if (forceOpaqueAlpha && !GameHooks.frameClearPatched && !isWindowFocused()) {
+        if (forceOpaqueAlpha && !(clearedOpaque && blitMasked) && !isWindowFocused()) {
             fillAlpha();
         }
+        clearedOpaque = false;
+        blitMasked = false;
         check(SDL_GL_SwapWindow(window));
     }
 
@@ -188,6 +191,7 @@ public class GlSurface implements GpuSurface {
             GL11.glClearColor(clearColor[0], clearColor[1], clearColor[2], 1f);
             restoreClearColor = true;
         }
+        clearedOpaque = true;
     }
 
     @Override
@@ -196,6 +200,11 @@ public class GlSurface implements GpuSurface {
             restoreClearColor = false;
             GL11.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
         }
+    }
+
+    @Override
+    public void framebufferBlit() {
+        blitMasked = clearedOpaque;
     }
 
     private boolean isWindowFocused() {

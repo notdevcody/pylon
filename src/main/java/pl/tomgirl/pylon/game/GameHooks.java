@@ -15,7 +15,7 @@ import pl.tomgirl.pylon.window.MainThread;
 @SuppressWarnings("unused")
 public final class GameHooks {
     public static volatile boolean screenPatchAvailable;
-    public static volatile boolean frameClearPatched;
+    public static volatile String framebufferClass;
 
     private GameHooks() {}
 
@@ -58,6 +58,10 @@ public final class GameHooks {
 
     public static void endFrameClear() {
         DisplaySdl.instance().endFrameClear();
+    }
+
+    public static void framebufferBlit() {
+        DisplaySdl.instance().framebufferBlit();
     }
 
     public static void screenOpened(Object screen) {

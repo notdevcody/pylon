@@ -1008,6 +1008,12 @@ public class DisplaySdl {
         }
     }
 
+    public void framebufferBlit() {
+        if (surface != null) {
+            surface.framebufferBlit();
+        }
+    }
+
     private GpuSurface requireSurface() {
         if (surface == null) {
             throw new IllegalStateException("Display has not been created");

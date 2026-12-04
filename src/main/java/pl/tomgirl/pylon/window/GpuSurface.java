@@ -7,6 +7,7 @@ public interface GpuSurface {
     void swapBuffers();
     default void beginFrameClear() {}
     default void endFrameClear() {}
+    default void framebufferBlit() {}
     void setVSyncEnabled(boolean enabled);
     void destroy();
 }
