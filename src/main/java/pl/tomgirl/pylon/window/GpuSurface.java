@@ -5,6 +5,8 @@ public interface GpuSurface {
     void makeCurrent();
     void releaseCurrent();
     void swapBuffers();
+    default void beginFrameClear() {}
+    default void endFrameClear() {}
     void setVSyncEnabled(boolean enabled);
     void destroy();
 }
