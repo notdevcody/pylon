@@ -996,6 +996,24 @@ public class DisplaySdl {
         requireSurface().swapBuffers();
     }
 
+    public void beginFrameClear() {
+        if (surface != null) {
+            surface.beginFrameClear();
+        }
+    }
+
+    public void endFrameClear() {
+        if (surface != null) {
+            surface.endFrameClear();
+        }
+    }
+
+    public void framebufferBlit() {
+        if (surface != null) {
+            surface.framebufferBlit();
+        }
+    }
+
     private GpuSurface requireSurface() {
         if (surface == null) {
             throw new IllegalStateException("Display has not been created");

@@ -9,10 +9,12 @@ import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import pl.tomgirl.pylon.game.GameHooks;
+import pl.tomgirl.pylon.game.patch.InsnTracker;
 import pl.tomgirl.pylon.game.patch.Patch;
 
 public final class MinecraftPatch extends Patch {
     private static final String DISPLAY = "org/lwjgl/opengl/Display";
+    private static final int FRAME_CLEAR_MASK = 0x4100;
     private final List<Method> screenCandidates = new ArrayList<>();
     private final List<String> screenFields = new ArrayList<>();
     private String owner;
@@ -22,6 +24,9 @@ public final class MinecraftPatch extends Patch {
     private int resizeGuardIndex;
     private boolean displayCreate;
     private boolean displayTitle;
+    private Method frameClear;
+    private int frameClears;
+    private String framebufferClass;
 
     public MinecraftPatch(ClassVisitor next) { super(next); }
 
@@ -39,14 +44,20 @@ public final class MinecraftPatch extends Patch {
             && Type.getReturnType(descriptor).equals(Type.VOID_TYPE)
             && arguments.length == 1 && arguments[0].getSort() == Type.OBJECT;
 
-        return new MethodVisitor(Opcodes.ASM9, next) {
+        return new ClearTracker(next) {
             private final Set<String> reads = new HashSet<>();
             private final Set<String> writes = new HashSet<>();
             private int booleanReads;
             private int lastBooleanRead = -1;
+            private boolean afterFrameClear;
 
             @Override
             public void visitFieldInsn(int opcode, String fieldOwner, String field, String fieldDescriptor) {
+                if (afterFrameClear && opcode == Opcodes.GETFIELD && fieldOwner.equals(owner)
+                    && Type.getType(fieldDescriptor).getSort() == Type.OBJECT) {
+                    framebufferClass = Type.getType(fieldDescriptor).getInternalName();
+                }
+                afterFrameClear = false;
                 if (candidate && fieldOwner.equals(owner) && fieldDescriptor.equals(arguments[0].getDescriptor())) {
                     if (opcode == Opcodes.GETFIELD) reads.add(field);
                     if (opcode == Opcodes.PUTFIELD) writes.add(field);
@@ -57,6 +68,12 @@ public final class MinecraftPatch extends Patch {
 
             @Override
             public void visitMethodInsn(int opcode, String calledOwner, String called, String calledDescriptor, boolean itf) {
+                boolean clear = isFrameClear(opcode, calledDescriptor);
+                if (clear) {
+                    frameClear = new Method(name, descriptor);
+                    frameClears++;
+                }
+                afterFrameClear = clear;
                 if (calledOwner.equals(DISPLAY)) {
                     displayCreate |= called.equals("create") && calledDescriptor.endsWith(")V");
                     displayTitle |= called.equals("setTitle") && calledDescriptor.equals("(Ljava/lang/String;)V");
@@ -99,6 +116,9 @@ public final class MinecraftPatch extends Patch {
         if (openScreen != null) {
             GameHooks.screenPatchAvailable = true;
         }
+        if (frameClears == 1 && framebufferClass != null) {
+            GameHooks.framebufferClass = framebufferClass;
+        }
     }
 
     @Override
@@ -109,7 +129,8 @@ public final class MinecraftPatch extends Patch {
                 MethodVisitor method = super.visitMethod(access, name, descriptor, signature, exceptions);
                 boolean patchesScreen = new Method(name, descriptor).equals(openScreen);
                 boolean patchesResize = new Method(name, descriptor).equals(resizeGuard);
-                return new MethodVisitor(Opcodes.ASM9, method) {
+                boolean patchesClear = frameClears == 1 && new Method(name, descriptor).equals(frameClear);
+                return new ClearTracker(method) {
                     private int booleanReads;
 
                     @Override
@@ -130,6 +151,12 @@ public final class MinecraftPatch extends Patch {
 
                     @Override
                     public void visitMethodInsn(int opcode, String calledOwner, String called, String calledDescriptor, boolean itf) {
+                        if (patchesClear && isFrameClear(opcode, calledDescriptor)) {
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "beginFrameClear", "()V", false);
+                            super.visitMethodInsn(opcode, calledOwner, called, calledDescriptor, itf);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "endFrameClear", "()V", false);
+                            return;
+                        }
                         if (calledOwner.equals(DISPLAY) && called.equals("create") && calledDescriptor.endsWith(")V")) {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "setIcon", "()V", false);
                         }
@@ -143,6 +170,15 @@ public final class MinecraftPatch extends Patch {
                 };
             }
         };
+    }
+
+    private abstract static class ClearTracker extends InsnTracker {
+        ClearTracker(MethodVisitor next) { super(next); }
+
+        boolean isFrameClear(int opcode, String calledDescriptor) {
+            return opcode == Opcodes.INVOKESTATIC && calledDescriptor.equals("(I)V")
+                && lastWere(push(Opcodes.SIPUSH, FRAME_CLEAR_MASK));
+        }
     }
 
     private boolean isBooleanRead(int opcode, String fieldOwner, String fieldDescriptor) {

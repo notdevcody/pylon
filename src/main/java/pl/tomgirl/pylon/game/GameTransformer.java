@@ -22,12 +22,13 @@ public final class GameTransformer implements ClassFileTransformer {
 
     public static byte[] transform(byte[] bytecode) {
         FmlModContainerPatch fml = new FmlModContainerPatch(null);
-        ScreenPatch screen = new ScreenPatch(fml);
+        FramebufferPatch framebuffer = new FramebufferPatch(fml);
+        ScreenPatch screen = new ScreenPatch(framebuffer);
         MinecraftPatch minecraft = new MinecraftPatch(screen);
         ClassReader reader = new ClassReader(bytecode);
         reader.accept(minecraft, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
 
-        List<Patch> matches = Stream.of(minecraft, screen, fml).filter(Patch::matches).collect(Collectors.toList());
+        List<Patch> matches = Stream.of(minecraft, screen, framebuffer, fml).filter(Patch::matches).collect(Collectors.toList());
         if (matches.isEmpty()) return bytecode;
 
         ClassWriter writer = new ClassWriter(reader, 0);

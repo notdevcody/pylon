@@ -12,6 +12,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import pl.tomgirl.pylon.Pylon;
 
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.logging.Level;
 
@@ -33,6 +34,10 @@ public class GlSurface implements GpuSurface {
     private boolean forceOpaqueAlpha;
     private boolean alphaFallback;
     private boolean legacyContext;
+    private final float[] clearColor = new float[4];
+    private boolean restoreClearColor;
+    private boolean clearedOpaque;
+    private boolean blitMasked;
 
     public GlSurface(PixelFormat pixelFormat) {
         this.pixelFormat = pixelFormat;
@@ -169,10 +174,48 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void swapBuffers() {
-        if (forceOpaqueAlpha && !isWindowFocused()) {
+        if (forceOpaqueAlpha && !(clearedOpaque && blitMasked) && !isWindowFocused()) {
             fillAlpha();
         }
+        clearedOpaque = false;
+        blitMasked = false;
         check(SDL_GL_SwapWindow(window));
+    }
+
+    @Override
+    public void beginFrameClear() {
+        if (!forceOpaqueAlpha || isWindowFocused() || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
+            return;
+        }
+        if (GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer mask = stack.malloc(4);
+            GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);
+            if (mask.get(3) == 0) {
+                return;
+            }
+        }
+        GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, clearColor);
+        if (clearColor[3] != 1f) {
+            GL11.glClearColor(clearColor[0], clearColor[1], clearColor[2], 1f);
+            restoreClearColor = true;
+        }
+        clearedOpaque = true;
+    }
+
+    @Override
+    public void endFrameClear() {
+        if (restoreClearColor) {
+            restoreClearColor = false;
+            GL11.glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+        }
+    }
+
+    @Override
+    public void framebufferBlit() {
+        blitMasked = clearedOpaque && GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) == 0;
     }
 
     private boolean isWindowFocused() {

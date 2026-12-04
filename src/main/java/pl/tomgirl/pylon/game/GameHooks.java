@@ -15,6 +15,7 @@ import pl.tomgirl.pylon.window.MainThread;
 @SuppressWarnings("unused")
 public final class GameHooks {
     public static volatile boolean screenPatchAvailable;
+    public static volatile String framebufferClass;
 
     private GameHooks() {}
 
@@ -49,6 +50,18 @@ public final class GameHooks {
         } catch (IOException ex) {
             throw new IllegalStateException("Unable to load default icon", ex);
         }
+    }
+
+    public static void beginFrameClear() {
+        DisplaySdl.instance().beginFrameClear();
+    }
+
+    public static void endFrameClear() {
+        DisplaySdl.instance().endFrameClear();
+    }
+
+    public static void framebufferBlit() {
+        DisplaySdl.instance().framebufferBlit();
     }
 
     public static void screenOpened(Object screen) {
