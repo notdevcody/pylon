@@ -12,6 +12,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import pl.tomgirl.pylon.Pylon;
 
+import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.logging.Level;
 
@@ -185,6 +186,16 @@ public class GlSurface implements GpuSurface {
     public void beginFrameClear() {
         if (!forceOpaqueAlpha || isWindowFocused() || GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING) != 0) {
             return;
+        }
+        if (GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
+            return;
+        }
+        try (MemoryStack stack = MemoryStack.stackPush()) {
+            ByteBuffer mask = stack.malloc(4);
+            GL11.glGetBooleanv(GL11.GL_COLOR_WRITEMASK, mask);
+            if (mask.get(3) == 0) {
+                return;
+            }
         }
         GL11.glGetFloatv(GL11.GL_COLOR_CLEAR_VALUE, clearColor);
         if (clearColor[3] != 1f) {
