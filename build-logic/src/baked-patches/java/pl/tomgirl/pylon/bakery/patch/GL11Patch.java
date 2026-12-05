@@ -9,6 +9,7 @@ import java.util.logging.Logger;
 
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.WindowAlpha;
 import org.lwjgl.system.MemoryUtil;
 
 import static org.lwjgl.opengl.GL11.*;
@@ -23,6 +24,26 @@ public abstract class GL11Patch {
             Logger.getLogger("Pylon").log(Level.SEVERE, "glGetString called without a GL context", e);
             return true;
         }
+    }
+
+    @Replace
+    public static void glPushAttrib(int mask) {
+        WindowAlpha.glPushAttrib(mask);
+    }
+
+    @Replace
+    public static void glPopAttrib() {
+        WindowAlpha.glPopAttrib();
+    }
+
+    @Replace
+    public static void glNewList(int n, int mode) {
+        WindowAlpha.glNewList(n, mode);
+    }
+
+    @Replace
+    public static void glEndList() {
+        WindowAlpha.glEndList();
     }
 
     @CompatStub
