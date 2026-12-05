@@ -2,9 +2,9 @@ package pl.tomgirl.pylon.window;
 
 import org.lwjgl.opengl.GL;
 import org.lwjgl.opengl.GL11;
-import org.lwjgl.opengl.GL30;
 import org.lwjgl.opengl.GLCapabilities;
 import org.lwjgl.opengl.PixelFormat;
+import org.lwjgl.opengl.WindowAlpha;
 import org.lwjgl.sdl.SDLPlatform;
 import org.lwjgl.sdl.SDLVideo;
 import org.lwjgl.system.Configuration;
@@ -21,8 +21,6 @@ import static org.lwjgl.sdl.SDLVideo.*;
 import static org.lwjgl.system.MemoryUtil.memFree;
 
 public class GlSurface implements GpuSurface {
-    private static final float[] OPAQUE = {0f, 0f, 0f, 1f};
-
     private final PixelFormat pixelFormat;
     private long window;
     private long context;
@@ -30,8 +28,6 @@ public class GlSurface implements GpuSurface {
     private boolean glLibraryLoaded;
     private static GLCapabilities icdCapabilities;
     private GLCapabilities capabilities;
-    private boolean forceOpaqueAlpha;
-    private boolean alphaFallback;
     private boolean legacyContext;
 
     public GlSurface(PixelFormat pixelFormat) {
@@ -66,15 +62,9 @@ public class GlSurface implements GpuSurface {
                     + GL11.glGetString(GL11.GL_VERSION) + " (" + GL11.glGetString(GL11.GL_RENDERER)
                     + "). Game versions that use multitexturing will crash. Install the graphics driver for your GPU.");
             }
-            if (isDeepColorWithoutAlpha()) {
-                destroy();
-                alphaFallback = true;
-                return createWindow(title, width, height, resizable);
+            if (ownsAlpha() && glAttribute(SDL_GL_ALPHA_SIZE) > 0) {
+                WindowAlpha.start(capabilities);
             }
-            forceOpaqueAlpha = pixelFormat.getAlphaBits() == 0
-                && capabilities.OpenGL30
-                && "Windows".equals(SDLPlatform.SDL_GetPlatform())
-                && glAttribute(SDL_GL_ALPHA_SIZE) > 0;
             return window;
         } catch (RuntimeException | Error throwable) {
             destroy();
@@ -128,17 +118,14 @@ public class GlSurface implements GpuSurface {
             check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0));
         }
         check(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
-        check(SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, alphaFallback ? 8 : pixelFormat.getAlphaBits()));
+        check(SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, ownsAlpha() ? 8 : pixelFormat.getAlphaBits()));
         check(SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, pixelFormat.getDepthBits()));
         check(SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE, pixelFormat.getStencilBits()));
         check(SDL_GL_SetAttribute(SDL_GL_STEREO, pixelFormat.isStereo() ? 1 : 0));
     }
 
-    private boolean isDeepColorWithoutAlpha() {
-        if (alphaFallback || pixelFormat.getAlphaBits() != 0 || !"Windows".equals(SDLPlatform.SDL_GetPlatform())) {
-            return false;
-        }
-        return glAttribute(SDL_GL_RED_SIZE) > 8;
+    private boolean ownsAlpha() {
+        return pixelFormat.getAlphaBits() == 0 && "Windows".equals(SDLPlatform.SDL_GetPlatform());
     }
 
     private static int glAttribute(int attribute) {
@@ -169,22 +156,8 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void swapBuffers() {
-        if (forceOpaqueAlpha && !isWindowFocused()) {
-            fillAlpha();
-        }
+        WindowAlpha.present();
         check(SDL_GL_SwapWindow(window));
-    }
-
-    private boolean isWindowFocused() {
-        return (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    }
-
-    private void fillAlpha() {
-        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, 0);
-        GL11.glDisable(GL11.GL_SCISSOR_TEST);
-        GL11.glColorMask(false, false, false, true);
-        GL30.glClearBufferfv(GL11.GL_COLOR, 0, OPAQUE);
-        GL11.glColorMask(true, true, true, true);
     }
 
     @Override
@@ -197,12 +170,12 @@ public class GlSurface implements GpuSurface {
     @Override
     public void destroy() {
         if (capabilities != null) {
+            WindowAlpha.stop();
             if (capabilities != icdCapabilities) {
                 memFree(capabilities.getAddressBuffer());
             }
             GL.setCapabilities(null);
             capabilities = null;
-            forceOpaqueAlpha = false;
         }
         if (glInitialized) {
             GL.destroy();
