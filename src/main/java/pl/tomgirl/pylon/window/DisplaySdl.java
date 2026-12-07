@@ -776,7 +776,37 @@ public class DisplaySdl {
             }
             if (maximize) {
                 SDL_MaximizeWindow(handle);
+                return;
             }
+        }
+        fitWindowToUsableBounds();
+    }
+
+    private void fitWindowToUsableBounds() {
+        if (Platform.CURRENT != Platform.WINDOWS || (SDL_GetWindowFlags(handle) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED)) != 0) {
+            return;
+        }
+        try (MemoryStack ms = stackPush()) {
+            SDL_Rect usable = SDL_Rect.malloc(ms);
+            IntBuffer width = ms.mallocInt(1);
+            IntBuffer height = ms.mallocInt(1);
+            if (!SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(handle), usable) || !SDL_GetWindowSize(handle, width, height)) {
+                return;
+            }
+            IntBuffer top = ms.callocInt(1);
+            IntBuffer left = ms.callocInt(1);
+            IntBuffer bottom = ms.callocInt(1);
+            IntBuffer right = ms.callocInt(1);
+            SDL_GetWindowBordersSize(handle, top, left, bottom, right);
+            int maxWidth = usable.w() - left.get(0) - right.get(0);
+            int maxHeight = usable.h() - top.get(0) - bottom.get(0);
+            if (maxWidth <= 0 || maxHeight <= 0 || (width.get(0) <= maxWidth && height.get(0) <= maxHeight)) {
+                return;
+            }
+            int fitWidth = Math.min(width.get(0), maxWidth);
+            int fitHeight = Math.min(height.get(0), maxHeight);
+            SDL_SetWindowSize(handle, fitWidth, fitHeight);
+            SDL_SetWindowPosition(handle, usable.x() + left.get(0) + (maxWidth - fitWidth) / 2, usable.y() + top.get(0) + (maxHeight - fitHeight) / 2);
         }
     }
 
