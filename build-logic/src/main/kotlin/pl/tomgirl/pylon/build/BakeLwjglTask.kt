@@ -71,8 +71,15 @@ abstract class BakeLwjglTask : DefaultTask() {
         }
         source.methods.filterNot { it.name == "<init>" }.forEach { method ->
             check(method.name != "<clinit>") { "Template static initializers are not supported: $template" }
-            check(target.find(method.name, method.desc) == null) {
-                "Method collision: ${target.name}.${method.name}${method.desc}"
+            val existing = target.find(method.name, method.desc)
+            if (method.invisibleAnnotations?.removeIf { it.desc == REPLACE } == true) {
+                check(existing != null && existing.access and method.access and Opcodes.ACC_STATIC != 0) {
+                    "Missing static replacement target: ${target.name}.${method.name}${method.desc}"
+                }
+                method.access = existing.access and Opcodes.ACC_NATIVE.inv()
+                target.methods.remove(existing)
+            } else {
+                check(existing == null) { "Method collision: ${target.name}.${method.name}${method.desc}" }
             }
             method.invisibleAnnotations?.filter { it.desc == STUB }?.forEach { annotation ->
                 check(method.access and Opcodes.ACC_STATIC != 0) { "CompatStub must be static: ${method.name}" }
@@ -150,12 +157,19 @@ abstract class BakeLwjglTask : DefaultTask() {
     private companion object {
         const val TEMPLATES = "pl/tomgirl/pylon/bakery/patch/"
         const val STUB = "L${TEMPLATES}CompatStub;"
+        const val REPLACE = "L${TEMPLATES}Replace;"
         const val CAPABILITIES = "org/lwjgl/opengl/GLCapabilities"
         val patches = mapOf(
             "org/lwjgl/openal/AL" to "ALPatch",
             "org/lwjgl/openal/AL10" to "AL10Patch",
             "org/lwjgl/opengl/GL11" to "GL11Patch",
+            "org/lwjgl/opengl/GL11C" to "GL11CPatch",
             "org/lwjgl/opengl/GL20" to "GL20Patch",
+            "org/lwjgl/opengl/GL30C" to "GL30CPatch",
+            "org/lwjgl/opengl/GL43C" to "GL43CPatch",
+            "org/lwjgl/opengl/GL45C" to "GL45CPatch",
+            "org/lwjgl/opengl/EXTFramebufferBlit" to "EXTFramebufferBlitPatch",
+            "org/lwjgl/opengl/EXTFramebufferObject" to "EXTFramebufferObjectPatch",
             "org/lwjgl/opengl/ARBOcclusionQuery" to "ARBOcclusionQueryPatch",
             "org/lwjgl/opengl/ARBPixelBufferObject" to "ARBPixelBufferObjectPatch",
             "org/lwjgl/opengl/ARBShaderObjects" to "ARBShaderObjectsPatch",
