@@ -2,12 +2,15 @@ package org.lwjgl.opengl;
 
 import org.lwjgl.system.JNI;
 
+import java.util.Arrays;
+
 import static org.lwjgl.opengl.GL11.GL_COMPILE;
 import static org.lwjgl.opengl.GL11.GL_MAX_ATTRIB_STACK_DEPTH;
 import static org.lwjgl.opengl.GL11.GL_SCISSOR_BIT;
 import static org.lwjgl.opengl.GL11C.GL_COLOR_BUFFER_BIT;
 import static org.lwjgl.opengl.GL11C.GL_COLOR_WRITEMASK;
 import static org.lwjgl.opengl.GL11C.GL_SCISSOR_TEST;
+import static org.lwjgl.opengl.GL20C.GL_MAX_DRAW_BUFFERS;
 import static org.lwjgl.opengl.GL30C.GL_DRAW_FRAMEBUFFER;
 import static org.lwjgl.opengl.GL30C.GL_FRAMEBUFFER;
 import static org.lwjgl.opengl.GL30C.GL_READ_FRAMEBUFFER;
@@ -20,12 +23,14 @@ public final class WindowAlpha {
     private static final int GREEN = 2;
     private static final int BLUE = 4;
     private static final int ALPHA = 8;
+    private static final int ALL = RED | GREEN | BLUE | ALPHA;
     private static final int DEFAULT = 16;
     private static final int SAVED_COLOR = 32;
+    private static final int UNIFORM = 64;
 
     private static GLCapabilities window;
-    private static boolean indexed;
-    private static int mask;
+    private static byte[] masks;
+    private static boolean uniform;
     private static float clearRed;
     private static float clearGreen;
     private static float clearBlue;
@@ -39,16 +44,20 @@ public final class WindowAlpha {
     private static boolean listDefault;
     private static int depth;
     private static int[] saved;
+    private static byte[] savedMasks;
     private static float[] savedClear;
 
     private WindowAlpha() {}
 
     public static void start(GLCapabilities capabilities) {
         int limit = capabilities.glPushAttrib == NULL ? 0 : GL11C.glGetInteger(GL_MAX_ATTRIB_STACK_DEPTH);
+        int buffers = capabilities.glColorMaski != NULL ? Math.max(1, GL11C.glGetInteger(GL_MAX_DRAW_BUFFERS)) : 1;
         saved = new int[limit];
+        savedMasks = new byte[limit * buffers];
         savedClear = new float[limit * 4];
-        indexed = capabilities.OpenGL30;
-        mask = RED | GREEN | BLUE | ALPHA;
+        masks = new byte[buffers];
+        masks[0] = ALL;
+        uniform = true;
         clearRed = clearGreen = clearBlue = clearAlpha = 0f;
         drawDefault = readDefault = true;
         drawFramebuffer = 0;
@@ -56,7 +65,7 @@ public final class WindowAlpha {
         fresh = compiling = false;
         depth = 0;
         window = capabilities;
-        colorMask(capabilities, effectiveMask());
+        plainMask(capabilities, masks[0] & ~ALPHA);
     }
 
     public static void stop() {
@@ -77,23 +86,30 @@ public final class WindowAlpha {
             JNI.callV(red, green, blue, alpha, caps.glColorMask);
             return;
         }
-        mask = bits(red, green, blue, alpha);
-        if (drawDefault && alpha && indexed) {
-            JNI.callV(red, green, blue, true, caps.glColorMask);
-            JNI.callV(0, red, green, blue, false, caps.glColorMaski);
-        } else {
-            JNI.callV(red, green, blue, alpha && !drawDefault, caps.glColorMask);
-        }
+        masks[0] = (byte) bits(red, green, blue, alpha);
+        uniform = true;
+        JNI.callV(red, green, blue, alpha && !drawDefault, caps.glColorMask);
     }
 
     public static void glColorMaski(int buf, boolean red, boolean green, boolean blue, boolean alpha) {
-        long function = GL.getICD().glColorMaski;
+        GLCapabilities caps = GL.getICD();
+        long function = caps.glColorMaski;
         if (CHECKS) check(function);
-        if (buf == 0 && executing()) {
-            mask = bits(red, green, blue, alpha);
-            alpha &= !drawDefault;
+        if (!executing() || buf < 0 || buf >= masks.length) {
+            JNI.callV(buf, red, green, blue, alpha, function);
+            return;
         }
-        JNI.callV(buf, red, green, blue, alpha, function);
+        byte next = (byte) bits(red, green, blue, alpha);
+        if (uniform && next != masks[0] && masks.length > 1) {
+            Arrays.fill(masks, masks[0]);
+            uniform = false;
+        }
+        masks[buf] = next;
+        if (drawDefault) {
+            if (buf == 0) JNI.callV(red, green, blue, false, caps.glColorMask);
+        } else {
+            JNI.callV(buf, red, green, blue, alpha, function);
+        }
     }
 
     public static void glClearColor(float red, float green, float blue, float alpha) {
@@ -112,11 +128,11 @@ public final class WindowAlpha {
             JNI.callV(buffers, caps.glClear);
             return;
         }
-        colorMask(caps, mask | ALPHA);
+        plainMask(caps, masks[0] | ALPHA);
         JNI.callV(clearRed, clearGreen, clearBlue, 1f, caps.glClearColor);
         JNI.callV(buffers, caps.glClear);
         JNI.callV(clearRed, clearGreen, clearBlue, clearAlpha, caps.glClearColor);
-        colorMask(caps, mask & ~ALPHA);
+        plainMask(caps, masks[0] & ~ALPHA);
         fresh = true;
     }
 
@@ -188,7 +204,13 @@ public final class WindowAlpha {
         if (!executing() || depth == saved.length) return;
         int entry = 0;
         if ((bits & GL_COLOR_BUFFER_BIT) != 0) {
-            entry = SAVED_COLOR | mask | (drawDefault ? DEFAULT : 0);
+            entry = SAVED_COLOR | (drawDefault ? DEFAULT : 0) | (uniform ? UNIFORM : 0);
+            int maskBase = depth * masks.length;
+            if (uniform) {
+                savedMasks[maskBase] = masks[0];
+            } else {
+                System.arraycopy(masks, 0, savedMasks, maskBase, masks.length);
+            }
             int base = depth * 4;
             savedClear[base] = clearRed;
             savedClear[base + 1] = clearGreen;
@@ -203,13 +225,19 @@ public final class WindowAlpha {
         if (!executing() || depth == 0) return;
         int entry = saved[--depth];
         if ((entry & SAVED_COLOR) != 0) {
-            mask = entry & (RED | GREEN | BLUE | ALPHA);
+            uniform = (entry & UNIFORM) != 0;
+            int maskBase = depth * masks.length;
+            if (uniform) {
+                masks[0] = savedMasks[maskBase];
+            } else {
+                System.arraycopy(savedMasks, maskBase, masks, 0, masks.length);
+            }
             int base = depth * 4;
             clearRed = savedClear[base];
             clearGreen = savedClear[base + 1];
             clearBlue = savedClear[base + 2];
             clearAlpha = savedClear[base + 3];
-            if (((entry & DEFAULT) != 0) != drawDefault && alpha()) colorMask(window, effectiveMask());
+            if (((entry & DEFAULT) != 0) != drawDefault && (alpha() || !uniform)) applyMasks(window);
         }
     }
 
@@ -225,7 +253,7 @@ public final class WindowAlpha {
         JNI.callV(GL.getICD().glEndList);
         if (!compiling || !current()) return;
         compiling = false;
-        if (listDefault != drawDefault && alpha()) colorMask(window, effectiveMask());
+        if (listDefault != drawDefault && (alpha() || !uniform)) applyMasks(window);
     }
 
     public static void nglGetBooleanv(int pname, long params) {
@@ -282,14 +310,34 @@ public final class WindowAlpha {
         long function = GL.getICD().glGetBooleani_v;
         if (CHECKS) check(function);
         JNI.callPV(target, index, data, function);
-        if (target == GL_COLOR_WRITEMASK && index == 0 && current()) memPutByte(data + 3, (byte) (alpha() ? 1 : 0));
+        if (target == GL_COLOR_WRITEMASK && current() && index >= 0 && index < masks.length) {
+            if (index == 0 || (drawDefault && uniform)) {
+                memPutByte(data + 3, (byte) (alpha() ? 1 : 0));
+            } else if (drawDefault) {
+                int bits = masks[index];
+                memPutByte(data, (byte) ((bits & RED) != 0 ? 1 : 0));
+                memPutByte(data + 1, (byte) ((bits & GREEN) != 0 ? 1 : 0));
+                memPutByte(data + 2, (byte) ((bits & BLUE) != 0 ? 1 : 0));
+                memPutByte(data + 3, (byte) ((bits & ALPHA) != 0 ? 1 : 0));
+            }
+        }
     }
 
     public static void nglGetIntegeri_v(int target, int index, long data) {
         long function = GL.getICD().glGetIntegeri_v;
         if (CHECKS) check(function);
         JNI.callPV(target, index, data, function);
-        if (target == GL_COLOR_WRITEMASK && index == 0 && current()) memPutInt(data + 12, alpha() ? 1 : 0);
+        if (target == GL_COLOR_WRITEMASK && current() && index >= 0 && index < masks.length) {
+            if (index == 0 || (drawDefault && uniform)) {
+                memPutInt(data + 12, alpha() ? 1 : 0);
+            } else if (drawDefault) {
+                int bits = masks[index];
+                memPutInt(data, (bits & RED) != 0 ? 1 : 0);
+                memPutInt(data + 4, (bits & GREEN) != 0 ? 1 : 0);
+                memPutInt(data + 8, (bits & BLUE) != 0 ? 1 : 0);
+                memPutInt(data + 12, (bits & ALPHA) != 0 ? 1 : 0);
+            }
+        }
     }
 
     public static void glGetIntegeri_v(int target, int index, int[] data) {
@@ -299,7 +347,17 @@ public final class WindowAlpha {
             check(data, 1);
         }
         JNI.callPV(target, index, data, function);
-        if (target == GL_COLOR_WRITEMASK && index == 0 && data.length > 3 && current()) data[3] = alpha() ? 1 : 0;
+        if (target == GL_COLOR_WRITEMASK && data.length > 3 && current() && index >= 0 && index < masks.length) {
+            if (index == 0 || (drawDefault && uniform)) {
+                data[3] = alpha() ? 1 : 0;
+            } else if (drawDefault) {
+                int bits = masks[index];
+                data[0] = (bits & RED) != 0 ? 1 : 0;
+                data[1] = (bits & GREEN) != 0 ? 1 : 0;
+                data[2] = (bits & BLUE) != 0 ? 1 : 0;
+                data[3] = (bits & ALPHA) != 0 ? 1 : 0;
+            }
+        }
     }
 
     private static void bound(int target, int framebuffer, boolean ext) {
@@ -311,7 +369,7 @@ public final class WindowAlpha {
         drawFramebuffer = framebuffer;
         drawExt = ext;
         drawDefault = framebuffer == 0;
-        if (drawDefault != wasDefault && alpha() && !compiling) colorMask(window, effectiveMask());
+        if (drawDefault != wasDefault && (alpha() || !uniform) && !compiling) applyMasks(window);
     }
 
     private static void invalidated(int target) {
@@ -325,13 +383,13 @@ public final class WindowAlpha {
             JNI.callV(GL_SCISSOR_BIT, caps.glPushAttrib);
             JNI.callV(GL_SCISSOR_TEST, caps.glDisable);
         }
-        colorMask(caps, ALPHA);
+        plainMask(caps, ALPHA);
         JNI.callV(clearRed, clearGreen, clearBlue, 1f, caps.glClearColor);
         JNI.callV(GL_COLOR_BUFFER_BIT, caps.glClear);
         JNI.callV(clearRed, clearGreen, clearBlue, clearAlpha, caps.glClearColor);
-        colorMask(caps, effectiveMask());
         if (push) JNI.callV(caps.glPopAttrib);
         if (!drawDefault) bindDraw(caps, drawFramebuffer);
+        applyMasks(caps);
     }
 
     private static void bindDraw(GLCapabilities caps, int framebuffer) {
@@ -342,24 +400,31 @@ public final class WindowAlpha {
         }
     }
 
-    private static void colorMask(GLCapabilities caps, int bits) {
-        boolean red = (bits & RED) != 0;
-        boolean green = (bits & GREEN) != 0;
-        boolean blue = (bits & BLUE) != 0;
-        boolean alpha = (bits & ALPHA) != 0;
-        if (indexed) {
-            JNI.callV(0, red, green, blue, alpha, caps.glColorMaski);
-        } else {
-            JNI.callV(red, green, blue, alpha, caps.glColorMask);
+    // Older Windows AMD drivers mishandle glColorMaski on the default framebuffer
+    private static void applyMasks(GLCapabilities caps) {
+        if (drawDefault) {
+            plainMask(caps, masks[0] & ~ALPHA);
+            return;
+        }
+        byte base = masks[0];
+        plainMask(caps, base);
+        if (!uniform) {
+            for (int i = 1; i < masks.length; i++) {
+                if (masks[i] != base) indexedMask(caps, i, masks[i]);
+            }
         }
     }
 
-    private static int effectiveMask() {
-        return drawDefault ? mask & ~ALPHA : mask;
+    private static void plainMask(GLCapabilities caps, int bits) {
+        JNI.callV((bits & RED) != 0, (bits & GREEN) != 0, (bits & BLUE) != 0, (bits & ALPHA) != 0, caps.glColorMask);
+    }
+
+    private static void indexedMask(GLCapabilities caps, int buf, int bits) {
+        JNI.callV(buf, (bits & RED) != 0, (bits & GREEN) != 0, (bits & BLUE) != 0, (bits & ALPHA) != 0, caps.glColorMaski);
     }
 
     private static boolean alpha() {
-        return (mask & ALPHA) != 0;
+        return (masks[0] & ALPHA) != 0;
     }
 
     private static int bits(boolean red, boolean green, boolean blue, boolean alpha) {
