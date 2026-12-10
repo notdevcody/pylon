@@ -2,7 +2,7 @@
 fabric-loader = "0.19.3"
 fabric-mixin = "0.17.3+mixin.0.8.7"
 loom = "1.17.19"
-lwjgl = "3.4.3"
+lwjgl = "3.4.3-mojang"
 asm = "9.10.1"
 
 [libraries]

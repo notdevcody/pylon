@@ -23,6 +23,7 @@ class PylonBuildPlugin : Plugin<Project> {
         repositories {
             mavenCentral()
             maven("https://maven.fabricmc.net/")
+            maven("https://libraries.minecraft.net/")
         }
 
         val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
