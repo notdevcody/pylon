@@ -28,7 +28,6 @@ public class GlSurface implements GpuSurface {
     private boolean glLibraryLoaded;
     private static GLCapabilities icdCapabilities;
     private GLCapabilities capabilities;
-    private boolean legacyContext;
 
     public GlSurface(PixelFormat pixelFormat) {
         this.pixelFormat = pixelFormat;
@@ -42,20 +41,13 @@ public class GlSurface implements GpuSurface {
 
         try {
             MainThread.run(() -> createSdlWindow(title, width, height, resizable));
-            context = SDL_GL_CreateContext(window);
-            if (context == 0 && requestsVersion()) {
-                return retryLegacy(title, width, height, resizable);
-            }
-            check(context);
+            context = check(SDL_GL_CreateContext(window));
             Configuration.OPENGL_EXPLICIT_INIT.set(true);
             GL.create(SDLVideo::SDL_GL_GetProcAddress);
             glInitialized = true;
             capabilities = GL.createCapabilities(MemoryUtil::memCallocPointer);
             if (icdCapabilities == null) {
                 icdCapabilities = capabilities;
-            }
-            if (requestsVersion() && (!capabilities.OpenGL32 || capabilities.glClientActiveTexture == MemoryUtil.NULL)) {
-                return retryLegacy(title, width, height, resizable);
             }
             if (!capabilities.OpenGL13 && !capabilities.GL_ARB_multitexture) {
                 Pylon.LOG.log(Level.SEVERE, "OpenGL 1.3 or GL_ARB_multitexture is missing, the driver only provides OpenGL "
@@ -70,16 +62,6 @@ public class GlSurface implements GpuSurface {
             destroy();
             throw throwable;
         }
-    }
-
-    private long retryLegacy(String title, int width, int height, boolean resizable) {
-        destroy();
-        legacyContext = true;
-        return createWindow(title, width, height, resizable);
-    }
-
-    private boolean requestsVersion() {
-        return !legacyContext && !"macOS".equals(SDLPlatform.SDL_GetPlatform());
     }
 
     private void createSdlWindow(String title, int width, int height, boolean resizable) {
@@ -108,15 +90,6 @@ public class GlSurface implements GpuSurface {
     }
 
     private void configureContext() {
-        if (requestsVersion()) {
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3));
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2));
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_COMPATIBILITY));
-        } else if (legacyContext) {
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2));
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1));
-            check(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, 0));
-        }
         check(SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1));
         check(SDL_GL_SetAttribute(SDL_GL_ALPHA_SIZE, ownsAlpha() ? 8 : pixelFormat.getAlphaBits()));
         check(SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, pixelFormat.getDepthBits()));
