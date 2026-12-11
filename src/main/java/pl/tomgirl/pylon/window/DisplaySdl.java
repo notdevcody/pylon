@@ -62,6 +62,7 @@ public class DisplaySdl {
     private int floatingWidth;
     private int floatingHeight;
     private boolean restoreWindowedPosition;
+    private boolean locationSet;
 
     private boolean resizable;
     private boolean windowResized = true;
@@ -543,6 +544,7 @@ public class DisplaySdl {
         fullscreen = false;
         borderless = false;
         restoreWindowedPosition = false;
+        locationSet = false;
         refitBorderless = false;
         paddingRight = 0;
         paddingTop = 0;
@@ -634,12 +636,13 @@ public class DisplaySdl {
         }
 
         try {
+            boolean wasFullscreen = this.fullscreen || MainThread.call(() -> (SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN) != 0);
             if (fullscreen) {
                 if (currentDisplay() == 0) {
                     Pylon.LOG.log(Level.WARNING, "Failed to find display");
                     return;
                 }
-                if (!this.fullscreen && MainThread.call(() -> (SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN) == 0)) {
+                if (!wasFullscreen) {
                     windowedWidth = width;
                     windowedHeight = height;
                     MainThread.run(() -> {
@@ -699,7 +702,7 @@ public class DisplaySdl {
                 awaitFullscreen(fullscreen);
             }
             if (!fullscreen) {
-                MainThread.run(this::restoreWindowed);
+                MainThread.run(() -> restoreWindowed(wasFullscreen));
             }
             updateSizeAfterModeChange();
         } catch (Throwable t) {
@@ -760,9 +763,20 @@ public class DisplaySdl {
         });
     }
 
-    private void restoreWindowed() {
+    private void restoreWindowed(boolean wasFullscreen) {
         boolean maximize = restoreWindowedPosition && windowedMaximized;
-        SDL_SetWindowSize(handle, maximize ? floatingWidth : windowedWidth, maximize ? floatingHeight : windowedHeight);
+        int targetWidth = maximize ? floatingWidth : windowedWidth;
+        int targetHeight = maximize ? floatingHeight : windowedHeight;
+        boolean center = false;
+        if (!restoreWindowedPosition && !wasFullscreen && !locationSet) {
+            try (MemoryStack ms = stackPush()) {
+                IntBuffer curW = ms.mallocInt(1);
+                IntBuffer curH = ms.mallocInt(1);
+                center = SDL_GetWindowSize(handle, curW, curH)
+                    && (curW.get(0) != targetWidth || curH.get(0) != targetHeight);
+            }
+        }
+        SDL_SetWindowSize(handle, targetWidth, targetHeight);
         if (restoreWindowedPosition) {
             restoreWindowedPosition = false;
             try (MemoryStack ms = stackPush()) {
@@ -777,6 +791,9 @@ public class DisplaySdl {
             if (maximize) {
                 SDL_MaximizeWindow(handle);
             }
+        } else if (center) {
+            int centered = SDL_WINDOWPOS_CENTERED_DISPLAY(currentDisplay());
+            SDL_SetWindowPosition(handle, centered, centered);
         }
     }
 
@@ -964,9 +981,11 @@ public class DisplaySdl {
 
     public void setLocation(int x, int y) {
         if (borderless) {
+            locationSet = true;
             windowedX = x;
             windowedY = y;
         } else if (isCreated()) {
+            locationSet = true;
             MainThread.run(() -> check(SDL_SetWindowPosition(handle, x, y)));
         }
     }
