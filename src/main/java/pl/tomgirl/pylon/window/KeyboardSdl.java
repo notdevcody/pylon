@@ -4,6 +4,7 @@ import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.logging.Level;
 
+import pl.tomgirl.pylon.Platform;
 import pl.tomgirl.pylon.Pylon;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.sdl.*;
@@ -101,7 +102,7 @@ public class KeyboardSdl {
                 if (key != Keyboard.KEY_NONE) {
                     this.keyDownBuffer[key] = state;
                 }
-                putKeyboardEvent(key, state, deferredCharacter(state), keyboardEvent.timestamp(), keyboardEvent.repeat());
+                putKeyboardEvent(key, state, keyCharacter(state), keyboardEvent.timestamp(), keyboardEvent.repeat());
                 break;
             }
             case SDL_EVENT_TEXT_INPUT: {
@@ -115,14 +116,43 @@ public class KeyboardSdl {
         }
     }
 
-    private int deferredCharacter(byte state) {
-        if (state == 0 || !DisplaySdl.instance().isTextInputDeferred()
+    private int keyCharacter(byte state) {
+        DisplaySdl display = DisplaySdl.instance();
+        if (state == 0 || (display.isImeEnabled() && !display.isTextInputDeferred())
             || (keyboardEvent.mod() & (SDLKeycode.SDL_KMOD_CTRL | SDLKeycode.SDL_KMOD_ALT | SDLKeycode.SDL_KMOD_GUI)) != 0
         ) {
             return 0;
         }
-        int character = SDLKeyboard.SDL_GetKeyFromScancode(keyboardEvent.scancode(), keyboardEvent.mod(), false);
+        int scancode = keyboardEvent.scancode();
+        short mod = keyboardEvent.mod();
+        int numpad = numpadCharacter(scancode, mod);
+        if (numpad != 0) {
+            return numpad;
+        }
+        int character = SDLKeyboard.SDL_GetKeyFromScancode(scancode, mod, false);
         return character >= ' ' && character != 0x7F && Character.isValidCodePoint(character) ? character : 0;
+    }
+
+    private static int numpadCharacter(int scancode, int mod) {
+        switch (scancode) {
+            case SDLScancode.SDL_SCANCODE_KP_DIVIDE: return '/';
+            case SDLScancode.SDL_SCANCODE_KP_MULTIPLY: return '*';
+            case SDLScancode.SDL_SCANCODE_KP_MINUS: return '-';
+            case SDLScancode.SDL_SCANCODE_KP_PLUS: return '+';
+            case SDLScancode.SDL_SCANCODE_KP_EQUALS: return '=';
+            default: break;
+        }
+        if (Platform.CURRENT != Platform.MACOS && (mod & SDLKeycode.SDL_KMOD_NUM) == 0) {
+            return 0;
+        }
+        if (scancode >= SDLScancode.SDL_SCANCODE_KP_1 && scancode <= SDLScancode.SDL_SCANCODE_KP_9) {
+            return '1' + (scancode - SDLScancode.SDL_SCANCODE_KP_1);
+        }
+        switch (scancode) {
+            case SDLScancode.SDL_SCANCODE_KP_0: return '0';
+            case SDLScancode.SDL_SCANCODE_KP_PERIOD: return '.';
+            default: return 0;
+        }
     }
 
     private int translateKeyFromSDL(int key) {

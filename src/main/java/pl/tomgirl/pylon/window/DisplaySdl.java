@@ -125,7 +125,6 @@ public class DisplaySdl {
             MainThread.run(() -> check(SDLKeyboard.SDL_ClearComposition(handle)));
         }
         textInputX = -1;
-        active &= imeEnabled;
         if (active && !textInputRequested) {
             textInputRequestNanos = System.nanoTime();
         }
@@ -163,7 +162,8 @@ public class DisplaySdl {
     }
 
     private void updateTextInputState() {
-        if (handle <= 0 || textInputActive == textInputRequested) {
+        boolean wanted = imeEnabled && textInputRequested;
+        if (handle <= 0 || textInputActive == wanted) {
             return;
         }
 
@@ -174,18 +174,18 @@ public class DisplaySdl {
         }
 
         MainThread.run(() -> {
-            if (textInputRequested) {
+            if (wanted) {
                 check(SDLKeyboard.SDL_StartTextInput(handle));
             } else {
                 SDLKeyboard.SDL_StopTextInput(handle);
             }
         });
-        textInputActive = textInputRequested;
+        textInputActive = wanted;
         textInputX = -1;
     }
 
     boolean isTextInputDeferred() {
-        return textInputDeferrable && textInputRequested && !textInputActive;
+        return textInputDeferrable && imeEnabled && textInputRequested && !textInputActive;
     }
 
     @NotNull
@@ -589,7 +589,6 @@ public class DisplaySdl {
             }
             focused = (SDL_GetWindowFlags(handle) & SDL_WINDOW_INPUT_FOCUS) != 0;
         });
-        textInputRequested &= imeEnabled;
         updateTextInputState();
     }
 
@@ -1130,9 +1129,10 @@ public class DisplaySdl {
     /// Takes effect immediately.
     public void setImeEnabled(boolean imeEnabled) {
         this.imeEnabled = imeEnabled;
-        if (!imeEnabled) {
-            setTextInputActive(false);
+        if (!imeEnabled && handle > 0 && textInputActive) {
+            MainThread.run(() -> check(SDLKeyboard.SDL_ClearComposition(handle)));
         }
+        updateTextInputState();
     }
 
     public boolean isHighPixelDensity() {
