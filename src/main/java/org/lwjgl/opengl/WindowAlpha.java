@@ -3,6 +3,7 @@ package org.lwjgl.opengl;
 import org.lwjgl.system.JNI;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 import static org.lwjgl.opengl.GL11.GL_COMPILE;
 import static org.lwjgl.opengl.GL11.GL_MAX_ATTRIB_STACK_DEPTH;
@@ -42,6 +43,7 @@ public final class WindowAlpha {
     private static boolean fresh;
     private static boolean compiling;
     private static boolean listDefault;
+    private static boolean writingOpaque;
     private static int depth;
     private static int[] saved;
     private static byte[] savedMasks;
@@ -62,7 +64,7 @@ public final class WindowAlpha {
         drawDefault = readDefault = true;
         drawFramebuffer = 0;
         drawExt = false;
-        fresh = compiling = false;
+        fresh = compiling = writingOpaque = false;
         depth = 0;
         window = capabilities;
         plainMask(capabilities, masks[0] & ~ALPHA);
@@ -71,6 +73,7 @@ public final class WindowAlpha {
     public static void stop() {
         window = null;
         compiling = false;
+        writingOpaque = false;
         depth = 0;
     }
 
@@ -78,6 +81,23 @@ public final class WindowAlpha {
         if (!current()) return;
         if (!fresh) fill(window);
         fresh = false;
+    }
+
+    public static void writeOpaque(Runnable draw) {
+        Objects.requireNonNull(draw, "draw");
+        if (!executing() || !drawDefault || writingOpaque) {
+            draw.run();
+            return;
+        }
+        writingOpaque = true;
+        plainMask(window, masks[0] | ALPHA);
+        try {
+            draw.run();
+            if (executing() && drawDefault) fresh = true;
+        } finally {
+            writingOpaque = false;
+            if (current()) applyMasks(window);
+        }
     }
 
     public static void glColorMask(boolean red, boolean green, boolean blue, boolean alpha) {
@@ -88,7 +108,7 @@ public final class WindowAlpha {
         }
         masks[0] = (byte) bits(red, green, blue, alpha);
         uniform = true;
-        JNI.callV(red, green, blue, alpha && !drawDefault, caps.glColorMask);
+        JNI.callV(red, green, blue, drawDefault ? writingOpaque : alpha, caps.glColorMask);
     }
 
     public static void glColorMaski(int buf, boolean red, boolean green, boolean blue, boolean alpha) {
@@ -106,7 +126,7 @@ public final class WindowAlpha {
         }
         masks[buf] = next;
         if (drawDefault) {
-            if (buf == 0) JNI.callV(red, green, blue, false, caps.glColorMask);
+            if (buf == 0) JNI.callV(red, green, blue, writingOpaque, caps.glColorMask);
         } else {
             JNI.callV(buf, red, green, blue, alpha, function);
         }
@@ -132,7 +152,7 @@ public final class WindowAlpha {
         JNI.callV(clearRed, clearGreen, clearBlue, 1f, caps.glClearColor);
         JNI.callV(buffers, caps.glClear);
         JNI.callV(clearRed, clearGreen, clearBlue, clearAlpha, caps.glClearColor);
-        plainMask(caps, masks[0] & ~ALPHA);
+        plainMask(caps, writingOpaque ? (masks[0] | ALPHA) : (masks[0] & ~ALPHA));
         fresh = true;
     }
 
@@ -403,7 +423,7 @@ public final class WindowAlpha {
     // Older Windows AMD drivers mishandle glColorMaski on the default framebuffer
     private static void applyMasks(GLCapabilities caps) {
         if (drawDefault) {
-            plainMask(caps, masks[0] & ~ALPHA);
+            plainMask(caps, writingOpaque ? (masks[0] | ALPHA) : (masks[0] & ~ALPHA));
             return;
         }
         byte base = masks[0];
