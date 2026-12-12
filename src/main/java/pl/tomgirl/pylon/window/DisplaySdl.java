@@ -715,6 +715,7 @@ public class DisplaySdl {
             awaitFullscreen(false);
         }
         borderless = true;
+        requireSurface().finish();
         MainThread.run(() -> {
             try (MemoryStack ms = stackPush()) {
                 int display = currentDisplay();
