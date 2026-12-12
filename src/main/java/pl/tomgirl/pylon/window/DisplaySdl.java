@@ -73,6 +73,8 @@ public class DisplaySdl {
     private boolean fullscreenDeferred;
     private boolean borderless;
     private boolean refitBorderless;
+    private boolean borderlessMoved;
+    private int borderlessRefits;
     private int paddingRight;
     private int paddingTop;
     private boolean focused;
@@ -374,6 +376,13 @@ public class DisplaySdl {
         resizeChecked = false;
         awaitAppKitTracking();
         MainThread.run(this::pollEvents);
+        if (borderlessMoved && !minimized) {
+            borderlessMoved = false;
+            if (borderlessRefits < 3 && MainThread.call(this::borderlessMisplaced)) {
+                borderlessRefits++;
+                refitBorderless = true;
+            }
+        }
         if (refitBorderless && !minimized) {
             refitBorderless = false;
             try {
@@ -419,6 +428,7 @@ public class DisplaySdl {
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                     focused = true;
+                    borderlessRefits = 0;
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_LOST: {
                     focused = false;
@@ -442,6 +452,10 @@ public class DisplaySdl {
                     break;
                 case SDL_EVENT_WINDOW_RESIZED:
                     resizeCallback(handle, windowEvent.data1(), windowEvent.data2());
+                    borderlessMoved = borderless;
+                    break;
+                case SDL_EVENT_WINDOW_MOVED:
+                    borderlessMoved = borderless;
                     break;
                 case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
                     onFramebufferResize(handle, windowEvent.data1(), windowEvent.data2());
@@ -546,6 +560,8 @@ public class DisplaySdl {
         restoreWindowedPosition = false;
         locationSet = false;
         refitBorderless = false;
+        borderlessMoved = false;
+        borderlessRefits = 0;
         paddingRight = 0;
         paddingTop = 0;
         try {
@@ -666,6 +682,7 @@ public class DisplaySdl {
                 height = windowedHeight;
             }
             boolean exclusive = isExclusiveFullscreen();
+            borderlessRefits = 0;
             if (fullscreen && isOverhangFullscreen()) {
                 enterBorderless();
                 return;
@@ -751,9 +768,29 @@ public class DisplaySdl {
         updateSizeAfterModeChange();
     }
 
+    private boolean borderlessMisplaced() {
+        if (!borderless || (SDL_GetWindowFlags(handle) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED | SDL_WINDOW_FULLSCREEN)) != 0) {
+            return false;
+        }
+        try (MemoryStack ms = stackPush()) {
+            IntBuffer x = ms.mallocInt(1);
+            IntBuffer y = ms.mallocInt(1);
+            IntBuffer w = ms.mallocInt(1);
+            IntBuffer h = ms.mallocInt(1);
+            SDL_Rect bounds = SDL_Rect.malloc(ms);
+            if (!SDL_GetWindowPosition(handle, x, y) || !SDL_GetWindowSize(handle, w, h)
+                || !SDL_GetDisplayBounds(currentDisplay(), bounds)) {
+                return false;
+            }
+            return x.get(0) != bounds.x() || y.get(0) != bounds.y() - paddingTop
+                || w.get(0) != bounds.w() + paddingRight || h.get(0) != bounds.h() + paddingTop;
+        }
+    }
+
     private void exitBorderless() {
         borderless = false;
         refitBorderless = false;
+        borderlessMoved = false;
         paddingRight = 0;
         paddingTop = 0;
         MainThread.run(() -> {
