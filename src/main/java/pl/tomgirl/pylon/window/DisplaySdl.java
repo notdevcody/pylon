@@ -710,6 +710,7 @@ public class DisplaySdl {
     }
 
     private void enterBorderless() throws InterruptedException {
+        requireSurface().finish();
         if (MainThread.call(() -> (SDL_GetWindowFlags(handle) & SDL_WINDOW_FULLSCREEN) != 0
             && SDL_SetWindowFullscreen(handle, false))) {
             awaitFullscreen(false);

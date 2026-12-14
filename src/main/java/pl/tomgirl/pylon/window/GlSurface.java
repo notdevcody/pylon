@@ -134,6 +134,13 @@ public class GlSurface implements GpuSurface {
     }
 
     @Override
+    public void finish() {
+        if (context != 0 && SDL_GL_GetCurrentContext() == context) {
+            GL11.glFinish();
+        }
+    }
+
+    @Override
     public void setVSyncEnabled(boolean enabled) {
         if (context != 0) {
             check(SDL_GL_SetSwapInterval(enabled ? 1 : 0));
