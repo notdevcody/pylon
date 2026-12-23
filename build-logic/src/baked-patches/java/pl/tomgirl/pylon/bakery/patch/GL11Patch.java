@@ -65,6 +65,11 @@ public abstract class GL11Patch {
     private static void glColorPointer(int i, boolean bl, int i2, ByteBuffer pointer) {
         GL11.glColorPointer(i, GL_UNSIGNED_BYTE, i2, pointer);
     }
+    
+    @CompatStub
+    private static void glColorPointer(int size, int stride, FloatBuffer pointer) {
+        GL11.glColorPointer(size, GL11.GL_FLOAT, stride, pointer);
+    }
 
     @CompatStub
     private static void glVertexPointer(int i, int i2, FloatBuffer pointer) {
