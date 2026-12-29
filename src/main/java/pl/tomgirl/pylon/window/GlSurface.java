@@ -28,6 +28,7 @@ public class GlSurface implements GpuSurface {
     private boolean glLibraryLoaded;
     private static GLCapabilities icdCapabilities;
     private GLCapabilities capabilities;
+    private String lastSwapIntervalError;
 
     public GlSurface(PixelFormat pixelFormat) {
         this.pixelFormat = pixelFormat;
@@ -142,8 +143,13 @@ public class GlSurface implements GpuSurface {
 
     @Override
     public void setVSyncEnabled(boolean enabled) {
-        if (context != 0) {
-            check(SDL_GL_SetSwapInterval(enabled ? 1 : 0));
+        if (context != 0 && !SDL_GL_SetSwapInterval(enabled ? 1 : 0)) {
+            // LWJGL 2 treats VSync as best effort, and games may set it every frame
+            String error = SDL_GetError();
+            if (!error.equals(lastSwapIntervalError)) {
+                lastSwapIntervalError = error;
+                Pylon.LOG.log(Level.WARNING, "Failed to set VSync: " + error);
+            }
         }
     }
 
