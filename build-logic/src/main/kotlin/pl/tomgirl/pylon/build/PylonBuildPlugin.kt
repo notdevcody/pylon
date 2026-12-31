@@ -68,6 +68,13 @@ class PylonBuildPlugin : Plugin<Project> {
         val base = extensions.getByType<BasePluginExtension>()
         base.archivesName.set(providers.gradleProperty("base_name"))
 
+        // Mojang's LWJGL build has no linux-arm64 natives; its linux natives match Maven Central's byte for byte.
+        // A separate configuration keeps Gradle from upgrading every LWJGL module to the Maven Central version.
+        val linuxArm64Natives = configurations.create("linuxArm64Natives") {
+            isCanBeConsumed = false
+            isTransitive = false
+        }
+
         dependencies {
             add("implementation", libs.findLibrary("lwjgl").get())
             add("implementation", libs.findLibrary("lwjgl-openal").get())
@@ -82,6 +89,7 @@ class PylonBuildPlugin : Plugin<Project> {
                 for (platform in listOf("windows", "windows-arm64", "linux", "macos", "macos-arm64")) {
                     add("runtimeOnly", "org.lwjgl:$module:$lwjglVersion:natives-$platform")
                 }
+                add(linuxArm64Natives.name, "org.lwjgl:$module:${lwjglVersion.removeSuffix("-mojang")}:natives-linux-arm64")
             }
         }
 
@@ -111,6 +119,7 @@ class PylonBuildPlugin : Plugin<Project> {
             relocate("org.objectweb.asm", "pl.tomgirl.pylon.internal.asm")
             exclude("module-info.class", "META-INF/versions/**/module-info.class")
             exclude("META-INF/*.SF", "META-INF/*.RSA", "META-INF/*.DSA")
+            configurations.set(listOf(project.configurations.getByName("runtimeClasspath"), linuxArm64Natives))
             mergeServiceFiles()
         }
 
