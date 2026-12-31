@@ -20,6 +20,8 @@ public final class MinecraftPatch extends Patch {
     private String screenField;
     private Method resizeGuard;
     private int resizeGuardIndex;
+    private String widthField;
+    private String heightField;
     private boolean displayCreate;
     private boolean displayTitle;
 
@@ -44,6 +46,7 @@ public final class MinecraftPatch extends Patch {
             private final Set<String> writes = new HashSet<>();
             private int booleanReads;
             private int lastBooleanRead = -1;
+            private String lastDisplayCall;
 
             @Override
             public void visitFieldInsn(int opcode, String fieldOwner, String field, String fieldDescriptor) {
@@ -51,6 +54,11 @@ public final class MinecraftPatch extends Patch {
                     if (opcode == Opcodes.GETFIELD) reads.add(field);
                     if (opcode == Opcodes.PUTFIELD) writes.add(field);
                 }
+                if (opcode == Opcodes.PUTFIELD && fieldOwner.equals(owner) && fieldDescriptor.equals("I")) {
+                    if ("getWidth".equals(lastDisplayCall)) widthField = field;
+                    if ("getHeight".equals(lastDisplayCall)) heightField = field;
+                }
+                lastDisplayCall = null;
                 lastBooleanRead = isBooleanRead(opcode, fieldOwner, fieldDescriptor) ? booleanReads++ : -1;
                 super.visitFieldInsn(opcode, fieldOwner, field, fieldDescriptor);
             }
@@ -66,6 +74,7 @@ public final class MinecraftPatch extends Patch {
                     }
                 }
                 lastBooleanRead = -1;
+                lastDisplayCall = calledOwner.equals(DISPLAY) ? called : null;
                 super.visitMethodInsn(opcode, calledOwner, called, calledDescriptor, itf);
             }
 
@@ -130,15 +139,26 @@ public final class MinecraftPatch extends Patch {
 
                     @Override
                     public void visitMethodInsn(int opcode, String calledOwner, String called, String calledDescriptor, boolean itf) {
-                        if (calledOwner.equals(DISPLAY) && called.equals("create") && calledDescriptor.endsWith(")V")) {
+                        boolean createsDisplay = calledOwner.equals(DISPLAY) && called.equals("create") && calledDescriptor.endsWith(")V");
+                        if (createsDisplay) {
                             super.visitMethodInsn(Opcodes.INVOKESTATIC, HOOKS, "setIcon", "()V", false);
                         }
                         super.visitMethodInsn(opcode, calledOwner, called, calledDescriptor, itf);
+                        if (createsDisplay && (access & Opcodes.ACC_STATIC) == 0 && widthField != null && heightField != null) {
+                            storeSize("getWidth", widthField);
+                            storeSize("getHeight", heightField);
+                        }
+                    }
+
+                    private void storeSize(String getter, String field) {
+                        super.visitVarInsn(Opcodes.ALOAD, 0);
+                        super.visitMethodInsn(Opcodes.INVOKESTATIC, DISPLAY, getter, "()I", false);
+                        super.visitFieldInsn(Opcodes.PUTFIELD, owner, field, "I");
                     }
 
                     @Override
                     public void visitMaxs(int maxStack, int maxLocals) {
-                        super.visitMaxs(Math.max(maxStack, 1) + (patchesScreen ? 1 : 0), maxLocals);
+                        super.visitMaxs(Math.max(maxStack, 2) + (patchesScreen ? 1 : 0), maxLocals);
                     }
                 };
             }
