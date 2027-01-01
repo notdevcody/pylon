@@ -147,24 +147,25 @@ public class MouseSdl {
 
     void updateGrab() {
         boolean grab = grabbed && DISPLAY.isActive();
-        if (grab && Platform.CURRENT == Platform.MACOS) {
+        skipMotion = grab && Platform.CURRENT == Platform.MACOS;
+        if (skipMotion) {
             SDL_PumpEvents();
         }
         SDL_SetWindowRelativeMouseMode(handle, grab);
-        skipMotion = grab;
     }
 
     void syncCursorPosition() {
         if (!grabbed) {
             return;
         }
-        try (MemoryStack stack = stackPush()) {
-            FloatBuffer x = stack.mallocFloat(1);
-            FloatBuffer y = stack.mallocFloat(1);
-            IntBuffer windowX = stack.mallocInt(1);
-            IntBuffer windowY = stack.mallocInt(1);
+        try (MemoryStack ms = stackPush()) {
+            FloatBuffer x = ms.mallocFloat(1);
+            FloatBuffer y = ms.mallocFloat(1);
+            IntBuffer windowX = ms.mallocInt(1);
+            IntBuffer windowY = ms.mallocInt(1);
             SDL_GetGlobalMouseState(x, y);
             SDL_GetWindowPosition(handle, windowX, windowY);
+            // While grabbed this doesn't move the cursor, it only sets where SDL leaves it when the grab ends
             SDL_WarpMouseInWindow(handle, x.get(0) - windowX.get(0), y.get(0) - windowY.get(0));
         }
     }
@@ -242,11 +243,9 @@ public class MouseSdl {
             }
             case SDL_EVENT_MOUSE_MOTION: {
                 if (skipMotion) {
+                    // SDL adds unseen cursor movement to the first motion after a grab (libsdl-org/SDL#7918, unfixed in 3.4.22)
                     skipMotion = false;
-                    if (Platform.CURRENT == Platform.MACOS) {
-                        // SDL adds unseen cursor movement to the first motion after a grab (libsdl-org/SDL#7918, unfixed in 3.4.22)
-                        break;
-                    }
+                    break;
                 }
                 double x = toLwjglX(motionEvent.x());
                 double y = toLwjglY(motionEvent.y());
