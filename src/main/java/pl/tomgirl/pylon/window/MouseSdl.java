@@ -1,16 +1,21 @@
 package pl.tomgirl.pylon.window;
 
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.util.Arrays;
 
 import org.lwjgl.sdl.SDL_Event;
 import org.lwjgl.sdl.SDL_MouseButtonEvent;
 import org.lwjgl.sdl.SDL_MouseMotionEvent;
 import org.lwjgl.sdl.SDL_MouseWheelEvent;
+import org.lwjgl.system.MemoryStack;
 import pl.tomgirl.pylon.Platform;
 import pl.tomgirl.pylon.game.GameHooks;
 
 import static org.lwjgl.sdl.SDLEvents.*;
 import static org.lwjgl.sdl.SDLMouse.*;
+import static org.lwjgl.sdl.SDLVideo.SDL_GetWindowPosition;
+import static org.lwjgl.system.MemoryStack.stackPush;
 
 public class MouseSdl {
     private static final int EVENT_QUEUE_SIZE = 512;
@@ -26,6 +31,7 @@ public class MouseSdl {
     private long handle;
     private boolean grabbed;
     private boolean insideWindow;
+    private boolean skipMotion;
     private double lastX;
     private double lastY;
     private double accumDx;
@@ -121,6 +127,9 @@ public class MouseSdl {
     }
 
     public void setCursorPosition(double x, double y) {
+        if (!DISPLAY.isActive()) {
+            return;
+        }
         lastX = x;
         lastY = y;
         accumDx = accumDy = 0;
@@ -128,16 +137,36 @@ public class MouseSdl {
     }
 
     public void grabMouse(boolean grab) {
-        MainThread.run(() -> {
-            if (!grab) {
-                SDL_WarpMouseInWindow(handle, toSdlX(lastX), toSdlY(lastY));
-            }
-            SDL_SetWindowRelativeMouseMode(handle, grab);
-        });
         grabbed = grab;
+        MainThread.run(this::updateGrab);
         reset();
         if (!GameHooks.screenPatchAvailable) {
             DISPLAY.setTextInputActive(!grab);
+        }
+    }
+
+    void updateGrab() {
+        boolean grab = grabbed && DISPLAY.isActive();
+        skipMotion = grab && Platform.CURRENT == Platform.MACOS;
+        if (skipMotion) {
+            SDL_PumpEvents();
+        }
+        SDL_SetWindowRelativeMouseMode(handle, grab);
+    }
+
+    void syncCursorPosition() {
+        if (!grabbed) {
+            return;
+        }
+        try (MemoryStack ms = stackPush()) {
+            FloatBuffer x = ms.mallocFloat(1);
+            FloatBuffer y = ms.mallocFloat(1);
+            IntBuffer windowX = ms.mallocInt(1);
+            IntBuffer windowY = ms.mallocInt(1);
+            SDL_GetGlobalMouseState(x, y);
+            SDL_GetWindowPosition(handle, windowX, windowY);
+            // While grabbed this doesn't move the cursor, it only sets where SDL leaves it when the grab ends
+            SDL_WarpMouseInWindow(handle, x.get(0) - windowX.get(0), y.get(0) - windowY.get(0));
         }
     }
 
@@ -213,11 +242,16 @@ public class MouseSdl {
                 break;
             }
             case SDL_EVENT_MOUSE_MOTION: {
+                if (skipMotion) {
+                    // SDL adds unseen cursor movement to the first motion after a grab (libsdl-org/SDL#7918, unfixed in 3.4.22)
+                    skipMotion = false;
+                    break;
+                }
                 double x = toLwjglX(motionEvent.x());
                 double y = toLwjglY(motionEvent.y());
                 double dx = motionEvent.xrel() * (grabbed ? 1 : scaleX());
                 double dy = -motionEvent.yrel() * (grabbed ? 1 : scaleY());
-                if (dx != 0 || dy != 0) {
+                if (!grabbed || dx != 0 || dy != 0) {
                     accumDx += dx;
                     accumDy += dy;
                     lastX = x;

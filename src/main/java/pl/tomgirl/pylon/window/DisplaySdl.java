@@ -419,6 +419,9 @@ public class DisplaySdl {
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                     focused = true;
+                    if (Mouse.isCreated()) {
+                        MouseSdl.instance().updateGrab();
+                    }
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_LOST: {
                     focused = false;
@@ -428,6 +431,7 @@ public class DisplaySdl {
                     }
                     if (Mouse.isCreated()) {
                         MouseSdl.instance().releaseAll(nanos);
+                        MouseSdl.instance().updateGrab();
                     }
                     break;
                 }
@@ -525,6 +529,14 @@ public class DisplaySdl {
 
         if (!SDL_Init(SDL_INIT_VIDEO)) {
             throw new IllegalStateException("Unable to initialize SDL: " + SDL_GetError());
+        }
+        if (Platform.CURRENT == Platform.MACOS) {
+            SDL_AddEventWatch((userdata, event) -> {
+                if (SDL_Event.ntype(event) == SDL_EVENT_WINDOW_FOCUS_LOST && Mouse.isCreated()) {
+                    MouseSdl.instance().syncCursorPosition();
+                }
+                return true;
+            }, 0);
         }
         textInputDeferrable = "wayland".equals(SDL_GetCurrentVideoDriver());
     }
