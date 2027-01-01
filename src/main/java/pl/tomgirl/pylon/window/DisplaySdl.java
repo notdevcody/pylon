@@ -419,6 +419,9 @@ public class DisplaySdl {
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_GAINED:
                     focused = true;
+                    if (Mouse.isCreated()) {
+                        MouseSdl.instance().updateGrab();
+                    }
                     break;
                 case SDL_EVENT_WINDOW_FOCUS_LOST: {
                     focused = false;
@@ -428,6 +431,7 @@ public class DisplaySdl {
                     }
                     if (Mouse.isCreated()) {
                         MouseSdl.instance().releaseAll(nanos);
+                        MouseSdl.instance().updateGrab();
                     }
                     break;
                 }

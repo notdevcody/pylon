@@ -26,6 +26,7 @@ public class MouseSdl {
     private long handle;
     private boolean grabbed;
     private boolean insideWindow;
+    private boolean skipMotion;
     private double lastX;
     private double lastY;
     private double accumDx;
@@ -121,6 +122,9 @@ public class MouseSdl {
     }
 
     public void setCursorPosition(double x, double y) {
+        if (!DISPLAY.isActive()) {
+            return;
+        }
         lastX = x;
         lastY = y;
         accumDx = accumDy = 0;
@@ -128,17 +132,21 @@ public class MouseSdl {
     }
 
     public void grabMouse(boolean grab) {
-        MainThread.run(() -> {
-            if (!grab) {
-                SDL_WarpMouseInWindow(handle, toSdlX(lastX), toSdlY(lastY));
-            }
-            SDL_SetWindowRelativeMouseMode(handle, grab);
-        });
         grabbed = grab;
+        MainThread.run(this::updateGrab);
         reset();
         if (!GameHooks.screenPatchAvailable) {
             DISPLAY.setTextInputActive(!grab);
         }
+    }
+
+    void updateGrab() {
+        boolean grab = grabbed && DISPLAY.isActive();
+        if (grab && Platform.CURRENT == Platform.MACOS) {
+            SDL_PumpEvents();
+        }
+        SDL_SetWindowRelativeMouseMode(handle, grab);
+        skipMotion = grab;
     }
 
     public boolean hasWheel() {
@@ -213,11 +221,18 @@ public class MouseSdl {
                 break;
             }
             case SDL_EVENT_MOUSE_MOTION: {
+                if (skipMotion) {
+                    skipMotion = false;
+                    if (Platform.CURRENT == Platform.MACOS) {
+                        // SDL adds unseen cursor movement to the first motion after a grab (libsdl-org/SDL#7918, unfixed in 3.4.22)
+                        break;
+                    }
+                }
                 double x = toLwjglX(motionEvent.x());
                 double y = toLwjglY(motionEvent.y());
                 double dx = motionEvent.xrel() * (grabbed ? 1 : scaleX());
                 double dy = -motionEvent.yrel() * (grabbed ? 1 : scaleY());
-                if (dx != 0 || dy != 0) {
+                if (!grabbed || dx != 0 || dy != 0) {
                     accumDx += dx;
                     accumDy += dy;
                     lastX = x;
