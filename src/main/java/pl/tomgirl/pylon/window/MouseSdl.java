@@ -1,16 +1,21 @@
 package pl.tomgirl.pylon.window;
 
+import java.nio.FloatBuffer;
+import java.nio.IntBuffer;
 import java.util.Arrays;
 
 import org.lwjgl.sdl.SDL_Event;
 import org.lwjgl.sdl.SDL_MouseButtonEvent;
 import org.lwjgl.sdl.SDL_MouseMotionEvent;
 import org.lwjgl.sdl.SDL_MouseWheelEvent;
+import org.lwjgl.system.MemoryStack;
 import pl.tomgirl.pylon.Platform;
 import pl.tomgirl.pylon.game.GameHooks;
 
 import static org.lwjgl.sdl.SDLEvents.*;
 import static org.lwjgl.sdl.SDLMouse.*;
+import static org.lwjgl.sdl.SDLVideo.SDL_GetWindowPosition;
+import static org.lwjgl.system.MemoryStack.stackPush;
 
 public class MouseSdl {
     private static final int EVENT_QUEUE_SIZE = 512;
@@ -147,6 +152,21 @@ public class MouseSdl {
         }
         SDL_SetWindowRelativeMouseMode(handle, grab);
         skipMotion = grab;
+    }
+
+    void syncCursorPosition() {
+        if (!grabbed) {
+            return;
+        }
+        try (MemoryStack stack = stackPush()) {
+            FloatBuffer x = stack.mallocFloat(1);
+            FloatBuffer y = stack.mallocFloat(1);
+            IntBuffer windowX = stack.mallocInt(1);
+            IntBuffer windowY = stack.mallocInt(1);
+            SDL_GetGlobalMouseState(x, y);
+            SDL_GetWindowPosition(handle, windowX, windowY);
+            SDL_WarpMouseInWindow(handle, x.get(0) - windowX.get(0), y.get(0) - windowY.get(0));
+        }
     }
 
     public boolean hasWheel() {
